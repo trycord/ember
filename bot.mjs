@@ -10,7 +10,7 @@ const commands = [
 
 function required(env, key) {
   const value = env[key]?.trim();
-  if (!value) throw new Error('Set ' + key + '.');
+  if (!value) throw new Error('Set ' + key + ' in the host process environment or Ember’s .env file.');
   return value;
 }
 
@@ -102,8 +102,28 @@ async function main(mode, env) {
   console.log('Posted message ' + result.id);
 }
 
+function loadConfig() {
+  const explicit = process.env.TRYCORD_ENV_FILE?.trim();
+  if (typeof process.loadEnvFile !== 'function') {
+    if (explicit) throw new Error('TRYCORD_ENV_FILE needs Node 20.12 or newer. Use node --env-file on this version.');
+    return;
+  }
+  try {
+    process.loadEnvFile(explicit || new URL('./.env', import.meta.url));
+  } catch (error) {
+    if (!explicit && error?.code === 'ENOENT') return;
+    if (explicit) throw new Error('Cannot read TRYCORD_ENV_FILE. Check that the file exists and is readable.');
+    throw new Error('Cannot read Ember’s .env file.');
+  }
+}
+
+async function start() {
+  loadConfig();
+  return main(process.argv[2] || 'serve', process.env);
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main(process.argv[2] || 'serve', process.env).catch(error => {
+  start().catch(error => {
     if (Number.isInteger(error?.status)) console.error('Trycord rejected the request (HTTP ' + error.status + ').');
     else if (error?.constructor === Error) console.error(error.message);
     else console.error('Could not complete the request.');

@@ -31,8 +31,14 @@ and channel access. The card command doesn't silently send text instead.
 
 ## Host it
 
-Use `node --env-file=.env bot.mjs serve` or set the variables in your hosting
-panel and use `npm start`. It validates the bot credential once at startup and
+Use `npm start` or `node bot.mjs serve`. On Node 20.12 or newer, Ember
+automatically reads the `.env` file beside `bot.mjs`, even if the host starts
+it from a different directory. Set `TRYCORD_ENV_FILE` to an absolute path for
+a file elsewhere (e.g. `/home/container/.env`); host environment variables
+take precedence. On Node 20.6–20.11, use `node --env-file=.env bot.mjs serve`
+from the Ember directory or supply actual process environment variables.
+
+Ember validates the bot credential once at startup and
 exposes only `GET /health` (process health, not Trycord uptime). Long-running
 mode never posts on boot, reads chat, or fires bot commands. It does not send
 anything automatically unless Status Watch is enabled. The ping and card
