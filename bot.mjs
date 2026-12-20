@@ -1,0 +1,112 @@
+import { createServer } from 'node:http';
+import { pathToFileURL } from 'node:url';
+import { Client } from '@trycord/bot';
+import { recoveryPoster, trycordReady, watchSettings, watchTrycord } from './watch.mjs';
+
+const commands = [
+  { name: 'status-ping', description: 'Check the bot command route', response: '🏓 Status Bot is here.' },
+  { name: 'status-about', description: 'What this bot does', response: 'I am the Trycord Status Bot. I post status cards on operator request.' },
+];
+
+function required(env, key) {
+  const value = env[key]?.trim();
+  if (!value) throw new Error('Set ' + key + '.');
+  return value;
+}
+
+export function instanceUrl(value) {
+  let url;
+  try { url = new URL(value); } catch { throw new Error('Set TRYCORD_BASE_URL to an absolute HTTPS instance URL.'); }
+  const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+  if (!(url.protocol === 'https:' || (url.protocol === 'http:' && local))
+      || url.username || url.password || url.search || url.hash) {
+    throw new Error('Use an HTTPS instance URL without credentials, query, or fragment. Loopback HTTP is allowed for development.');
+  }
+  return url.href;
+}
+
+export async function publishStatus(client, community, channel, rich) {
+  if (!rich) return client.send(community, channel, '🏓 Status Bot is online.');
+  const result = await client.rest.request({
+    method: 'POST',
+    path: '/communities/' + encodeURIComponent(community) + '/channels/' + encodeURIComponent(channel) + '/messages',
+    body: { embeds: [{
+      title: 'Status Bot is online',
+      description: 'A real Trycord bot account sent this card.',
+      fields: [{ name: 'Mode', value: 'Demo' }, { name: 'Trigger', value: 'Manual run' }],
+    }] },
+  });
+  if (!result?.embeds?.some(item => item.kind === 'bot-card')) {
+    throw new Error('The server did not return a bot card. Update its embed support or use the plain ping.');
+  }
+  return result;
+}
+
+export function healthServer() {
+  return createServer((req, res) => {
+    const ok = req.method === 'GET' && req.url === '/health';
+    res.writeHead(ok ? 200 : 404, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    res.end(ok ? '{"ok":true}' : '{"error":"Not found"}');
+  });
+}
+
+async function main(mode, env) {
+  if (!['serve', 'ping', 'card', 'register'].includes(mode)) throw new Error('Choose serve, ping, card, or register.');
+  const baseUrl = instanceUrl(required(env, 'TRYCORD_BASE_URL'));
+  const tokenName = mode === 'register' ? 'TRYCORD_COMMAND_ADMIN_TOKEN' : 'TRYCORD_BOT_TOKEN';
+  const token = required(env, tokenName);
+  const client = new Client({ baseUrl, token, maxRetries: 0 });
+  if (mode === 'serve') {
+    const watch = watchSettings(env);
+    // Certify the credential once. The health endpoint never triggers work.
+    await client.rest.request({ path: '/applications/self' });
+    const port = Number(env.PORT || '8080');
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be between 1 and 65535.');
+    const server = healthServer();
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(port, env.HOST || '127.0.0.1', resolve);
+    });
+    const controller = new AbortController();
+    const stop = () => {
+      controller.abort();
+      server.close();
+      server.closeIdleConnections();
+    };
+    const signals = ['SIGINT', 'SIGTERM'];
+    for (const signal of signals) process.once(signal, stop);
+    console.log('Status Bot ready. GET /health shows the host process is up.');
+    if (watch) {
+      console.log('Status Watch enabled. Recovery notices only; startup is silent.');
+      try {
+        await watchTrycord({
+          probe: () => trycordReady(baseUrl, { signal: controller.signal }),
+          postRecovery: recoveryPoster(baseUrl, token, watch, controller.signal),
+          intervalMs: watch.intervalMs, signal: controller.signal,
+        });
+      } finally {
+        stop();
+        for (const signal of signals) process.off(signal, stop);
+      }
+    }
+    return;
+  }
+  const community = required(env, 'TRYCORD_COMMUNITY');
+  if (mode === 'register') {
+    const id = required(env, 'TRYCORD_APPLICATION_ID');
+    for (const command of commands) await client.registerCommand(community, id, command);
+    console.log('Registered /status-ping and /status-about.');
+    return;
+  }
+  const result = await publishStatus(client, community, required(env, 'TRYCORD_CHANNEL'), mode === 'card');
+  console.log('Posted message ' + result.id);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main(process.argv[2] || 'serve', process.env).catch(error => {
+    if (Number.isInteger(error?.status)) console.error('Trycord rejected the request (HTTP ' + error.status + ').');
+    else if (error?.constructor === Error) console.error(error.message);
+    else console.error('Could not complete the request.');
+    process.exitCode = 1;
+  });
+}

@@ -1,1 +1,72 @@
-# ember
+# Ember • Trycord Status Bot
+
+A small, self-hostable reference bot using the public `@trycord/bot` SDK.
+It posts as a real Trycord bot account. It doesn't read chat, impersonate
+your account, or expose a public send endpoint.
+
+## Run it
+
+1. On your Trycord instance, create a **community bot** in the developer portal.
+   Give it `messages:write` and permission to send in one test channel. Use the
+   community bot credential, not an installed-community REST-only credential.
+2. Copy `.env.example` to `.env` and set your API instance URL, the bot token,
+   and the test community and channel IDs. Keep this file private.
+3. Run these with Node.js 20.6 or newer:
+
+```sh
+npm ci
+npm test
+node --env-file=.env bot.mjs ping
+```
+
+Look for one plain message from **Status Bot**. For a real embed instead:
+
+```sh
+node --env-file=.env bot.mjs card
+```
+
+Cards require the embed-capable Trycord backend and web client. If a hosted
+instance hasn't deployed both, use the plain ping to check the bot credentials
+and channel access. The card command doesn't silently send text instead.
+
+## Host it
+
+Use `node --env-file=.env bot.mjs serve` or set the variables in your hosting
+panel and use `npm start`. It validates the bot credential once at startup and
+exposes only `GET /health` (process health, not Trycord uptime). Long-running
+mode never posts on boot, reads chat, or fires bot commands. It does not send
+anything automatically unless Status Watch is enabled. The ping and card
+commands are explicit, one-shot checks. Use `HOST=0.0.0.0` only if a container
+health checker needs to reach the port; the default bind is loopback.
+
+## Optional Status Watch
+
+First run the manual ping in a dedicated **unencrypted test channel**. Then
+set `TRYCORD_WATCH_ENABLED=true` on the bot host and restart the bot. Keep the
+same channel IDs and restrict the bot to that channel. No second instance,
+additional credentials, or public webhook is required.
+
+- The bot makes one credential-free `GET /api/health` per interval to the
+  configured Trycord instance. It follows no redirects. A healthy response
+  must say both `ok: true` and `db: "ok"`.
+- After two healthy checks establish the baseline, three failures in a row
+  mark an outage. Two healthy checks in a row send one plain recovery notice
+  using the bot credential. Startup and brief failures stay quiet.
+- A down instance cannot receive an alert about its own outage. This is a
+  recovery notifier, not an external outage pager. It keeps state in memory;
+  rebooting the bot starts a new silent baseline. If it cannot confirm the
+  recovery post, it logs one warning and does not retry the same notice.
+- The check interval defaults to 30 seconds; set
+  `TRYCORD_WATCH_INTERVAL_SECONDS` to an integer from 10 to 3600.
+  Ctrl+C or normal host shutdown stops the watcher. To turn off notices,
+  remove `TRYCORD_WATCH_ENABLED` or set it to `false` and restart the bot.
+
+## Test slash commands
+
+As the app owner, supply `TRYCORD_APPLICATION_ID` and a temporary
+`TRYCORD_COMMAND_ADMIN_TOKEN` to a **local** shell only, with the permissions
+required to register commands. Never put this operator token on the bot host.
+Run `node --env-file=.env bot.mjs register`. Then try `/status-ping` or
+`/status-about` in the community. Trycord runs these two static replies itself;
+they don't require the bot host to stay online. Remove them in the developer
+portal if you no longer want them.

@@ -1,0 +1,15 @@
+{
+  "name": "trycord-status-bot",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20.6" },
+  "scripts": {
+    "start": "node bot.mjs serve",
+    "ping": "node bot.mjs ping",
+    "card": "node bot.mjs card",
+    "register:commands": "node bot.mjs register",
+    "test": "node --test"
+  },
+  "dependencies": { "@trycord/bot": "0.2.1" }
+}
