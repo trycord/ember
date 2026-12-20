@@ -38,6 +38,10 @@ a file elsewhere (e.g. `/home/container/.env`); host environment variables
 take precedence. On Node 20.6–20.11, use `node --env-file=.env bot.mjs serve`
 from the Ember directory or supply actual process environment variables.
 
+Set `TRYCORD_BASE_URL` to the API instance root (hosted Trycord:
+`https://api.trycord.dev`), not the marketing site or a URL ending in
+`/app` or `/api/v1`. Ember never follows redirects on credentialed requests.
+
 Ember validates the bot credential once at startup and
 exposes only `GET /health` (process health, not Trycord uptime). Long-running
 mode never posts on boot, reads chat, or fires bot commands. It does not send
@@ -72,7 +76,17 @@ additional credentials, or public webhook is required.
 As the app owner, supply `TRYCORD_APPLICATION_ID` and a temporary
 `TRYCORD_COMMAND_ADMIN_TOKEN` to a **local** shell only, with the permissions
 required to register commands. Never put this operator token on the bot host.
-Run `node --env-file=.env bot.mjs register`. Then try `/status-ping` or
-`/status-about` in the community. Trycord runs these two static replies itself;
-they don't require the bot host to stay online. Remove them in the developer
-portal if you no longer want them.
+Run `npm run register:commands` locally. Trycord runs these static replies
+itself; they work even when the Ember host is offline:
+
+| Command | Result |
+| --- | --- |
+| `/status-help` | Lists the available commands. |
+| `/status-ping` | Checks that Trycord can answer a slash command, not overall uptime. |
+| `/status-about` | Explains what Ember tracks and which actions are manual. |
+| `/status-check` | Gives a safe incident-reporting checklist to share with your operator. |
+
+Re-running registration updates these four same-named commands. It does not
+remove other commands. None of these commands polls the instance, publishes
+an alert, or takes operator actions. Remove them in the developer portal if
+you no longer want them.
