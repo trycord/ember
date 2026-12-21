@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { Client } from '@trycord/bot';
+import { interactionSettings, registerLiveCommand, runInteractionWorker } from './interactions.mjs';
 import { recoveryPoster, trycordReady, watchSettings, watchTrycord } from './watch.mjs';
 
 const commands = [
@@ -77,7 +78,7 @@ async function verifyApplication(client) {
 }
 
 async function main(mode, env) {
-  if (!['serve', 'ping', 'card', 'register'].includes(mode)) throw new Error('Choose serve, ping, card, or register.');
+  if (!['serve', 'ping', 'card', 'register', 'register-live'].includes(mode)) throw new Error('Choose serve, ping, card, register, or register-live.');
   const baseUrl = instanceUrl(required(env, 'TRYCORD_BASE_URL'));
   const tokenName = mode === 'register' ? 'TRYCORD_COMMAND_ADMIN_TOKEN' : 'TRYCORD_BOT_TOKEN';
   const token = required(env, tokenName);
@@ -85,6 +86,7 @@ async function main(mode, env) {
   client.rest.fetchImpl = (url, init) => fetch(url, { ...init, redirect: 'manual' });
   if (mode === 'serve') {
     const watch = watchSettings(env);
+    const interactions = interactionSettings(env);
     // Certify the credential once. The health endpoint never triggers work.
     await verifyApplication(client);
     const port = Number(env.PORT || '8080');
@@ -103,19 +105,38 @@ async function main(mode, env) {
     const signals = ['SIGINT', 'SIGTERM'];
     for (const signal of signals) process.once(signal, stop);
     console.log('Status Bot ready. GET /health shows the host process is up.');
-    if (watch) {
-      console.log('Status Watch enabled. Recovery notices only; startup is silent.');
-      try {
-        await watchTrycord({
+    if (watch || interactions) {
+      const tasks = [];
+      if (watch) {
+        console.log('Status Watch enabled. Recovery notices only; startup is silent.');
+        tasks.push(watchTrycord({
           probe: () => trycordReady(baseUrl, { signal: controller.signal }),
           postRecovery: recoveryPoster(baseUrl, token, watch, controller.signal),
           intervalMs: watch.intervalMs, signal: controller.signal,
+        }));
+      }
+      if (interactions) {
+        const worker = new Client({ baseUrl, token, maxRetries: 0 });
+        worker.rest.fetchImpl = (url, init) => fetch(url, {
+          ...init, credentials: 'omit', redirect: 'manual',
+          signal: AbortSignal.any([init.signal, controller.signal, AbortSignal.timeout(4_000)].filter(Boolean)),
         });
+        tasks.push(runInteractionWorker({rest: worker.rest, baseUrl, signal: controller.signal}));
+      }
+      try {
+        await Promise.all(tasks);
       } finally {
         stop();
+        await Promise.allSettled(tasks);
         for (const signal of signals) process.off(signal, stop);
       }
     }
+    return;
+  }
+  if (mode === 'register-live') {
+    await verifyApplication(client);
+    await registerLiveCommand(client.rest);
+    console.log('Registered /status-live.');
     return;
   }
   const community = required(env, 'TRYCORD_COMMUNITY');

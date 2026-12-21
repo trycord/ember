@@ -44,8 +44,8 @@ Set `TRYCORD_BASE_URL` to the API instance root (hosted Trycord:
 
 Ember validates the bot credential once at startup and
 exposes only `GET /health` (process health, not Trycord uptime). Long-running
-mode never posts on boot, reads chat, or fires bot commands. It does not send
-anything automatically unless Status Watch is enabled. The ping and card
+mode never posts on boot or reads chat. It does not send
+anything automatically unless Status Watch is enabled, and only handles live slash commands when explicitly enabled. The ping and card
 commands are explicit, one-shot checks. Use `HOST=0.0.0.0` only if a container
 health checker needs to reach the port; the default bind is loopback.
 
@@ -90,3 +90,18 @@ Re-running registration updates these four same-named commands. It does not
 remove other commands. None of these commands polls the instance, publishes
 an alert, or takes operator actions. Remove them in the developer portal if
 you no longer want them.
+
+## Optional live slash command
+
+On a Trycord server with the interactions API, use an **account-owned bot
+application** installed in your community with permission to post. Keep its
+bot token in your environment as usual. From the Ember directory run
+`npm run register:live` once, then set `TRYCORD_INTERACTIONS_ENABLED=true`
+on the bot host and start Ember. Type `/status-live` to check the configured
+Trycord API and database on demand. No admin token is needed for this command.
+
+Ember polls only its own pending commands, not chat history. It sends a
+single bot reply to the original channel and never broadcasts a health check
+on startup. Keep one command worker per application. On an older API, leave
+this setting off: the existing static status commands, health endpoint and
+optional recovery watcher continue working.

@@ -17,7 +17,7 @@ test('startup loads the bot-local or explicit env file without overriding host s
   const botDir = join(root, 'ember');
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(botDir);
-  for (const name of ['bot.mjs', 'watch.mjs']) {
+  for (const name of ['bot.mjs', 'watch.mjs', 'interactions.mjs']) {
     await copyFile(new URL(name, import.meta.url), join(botDir, name));
   }
   await symlink(fileURLToPath(new URL('node_modules', import.meta.url)), join(botDir, 'node_modules'), 'junction');
